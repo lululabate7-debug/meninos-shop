@@ -1,0 +1,81 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meninos KL</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:#000;color:#e8f2eb;font:16px/1.5 Barlow,sans-serif}
+header{text-align:center;padding:24px;background:linear-gradient(#06210f,#000);border-bottom:2px solid #0f6b33}
+header img{width:130px;border-radius:50%}
+h1,h2,h3{font-family:'Bebas Neue',sans-serif;letter-spacing:1px;margin:8px 0}h1{font-size:3rem}
+main{max-width:900px;margin:auto;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+.card{background:#07140c;border:1px solid #14522b;border-radius:8px;padding:12px;margin-bottom:12px}
+.card>img{width:100%;aspect-ratio:1;object-fit:cover}
+.strip{display:flex;gap:8px;overflow-x:auto}.strip img{height:260px}
+input,select,textarea,button{width:100%;font:inherit;padding:10px;margin:5px 0;border-radius:6px;border:1px solid #14522b;background:#020804;color:inherit}
+button{background:#0f6b33;cursor:pointer;font-weight:600}button:disabled{opacity:.4}
+label input{width:auto;margin-right:6px}
+.chat{max-height:300px;overflow:auto}.msg{background:#10241a;padding:8px;border-radius:6px;margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}.msg.me{background:#0f5a2c;margin-left:15%}
+[hidden]{display:none!important}
+</style></head><body>
+<header><img src="logo.jpg" alt="Logo Meninos KL"><h1>Meninos KL</h1></header><main id="app">Caricamento…</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// INCOLLA QUI I DATI DEL TUO PROGETTO SUPABASE
+const db=supabase.createClient('https://TUO-PROGETTO.supabase.co','LA-TUA-CHIAVE-ANON');
+const app=document.getElementById('app'), $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const eur=n=>Number(n).toFixed(2)+' €';
+const ok=r=>{if(r.error){alert(r.error.message);throw r.error}return r.data};
+const bubbles=(ms,admin)=>ms.map(m=>`<div class="msg ${m.from_admin===admin?'me':''}">${esc(m.body)}</div>`).join('');
+let timer;
+let prods=[],set={};
+const saved=()=>{try{return JSON.parse(localStorage.mk||'[]')}catch{return[]}};
+async function home(){
+ clearInterval(timer);history.replaceState(null,'',location.pathname);
+ prods=ok(await db.from('products').select().eq('active',true).order('id',{ascending:false}));
+ set=ok(await db.from('settings').select().single());
+ app.innerHTML=saved().map((t,i)=>`<button onclick="order('${esc(t)}')">Il tuo ordine ${i+1} e chat</button>`).join('')+
+ `<h2>Prodotti</h2><div class="grid">${prods.map(p=>`<div class="card"><img src="${esc(p.photos[0]||'logo.jpg')}" alt=""><h3>${esc(p.name)}</h3><p>${eur(p.price)}</p><button onclick="product(${p.id})">Scegli la taglia</button></div>`).join('')||'<p>Il merch arriva presto.</p>'}</div>`;
+}
+function product(id){
+ const p=prods.find(x=>x.id===id);
+ app.innerHTML=`<button onclick="home()">Torna ai prodotti</button><div class="card"><div class="strip">${p.photos.map(u=>`<img src="${esc(u)}" alt="">`).join('')}</div>
+ <h2>${esc(p.name)}: ${eur(p.price)}</h2>
+ <select id="size"><option value="">Scegli la taglia</option>${Object.entries(p.sizes).map(([s,a])=>`<option value="${esc(s)}" ${a?'':'disabled'}>${esc(s)}${a?'':' (esaurita)'}</option>`).join('')}</select>
+ <input id="name" placeholder="Nome e cognome"><input id="contact" placeholder="Telefono o Instagram">
+ <select id="del" onchange="sync()"><option>Consegna a mano</option><option>Spedizione</option></select>
+ <textarea id="addr" placeholder="Via, numero, CAP, città, provincia" hidden></textarea>
+ <select id="pay" onchange="sync()"><option>Revolut</option><option>Bonifico</option><option>Contanti</option></select>
+ <div id="info" class="card"></div><button id="send" onclick="send(${id})">Invia ordine</button></div>`;
+ sync();
+}
+const payInfo=(m,total)=>m==='Revolut'?`<h3>Paga con Revolut: ${eur(total)}</h3><ol><li>Apri l’app Revolut e vai in Pagamenti.</li><li>Cerca <b>@${esc(set.revtag)}</b> (oppure <a style="color:#4ade80" target="_blank" href="https://revolut.me/${encodeURIComponent(set.revtag)}">apri revolut.me</a>).</li><li>Controlla il nome, inserisci l’importo e scrivi il tuo nome nella nota.</li><li>Conferma, poi avvisaci in chat.</li></ol>`
+ :m==='Bonifico'?`<h3>Bonifico: ${eur(total)}</h3><p>IBAN: <b>${esc(set.iban)}</b><br>Intestato a: ${esc(set.holder)}<br>Causale: merch + il tuo nome</p>`:'<p>Paghi in contanti alla consegna.</p>';
+function sync(){
+ const ship=$('del').value==='Spedizione',cash=$('pay').options[2];
+ $('addr').hidden=!ship;cash.disabled=ship;if(ship&&$('pay').value==='Contanti')$('pay').value='Revolut';
+ const p=prods.find(x=>$('send').getAttribute('onclick')===`send(${x.id})`);
+ $('info').innerHTML=payInfo($('pay').value,p.price)+(ship?'<p>Eventuali spese di spedizione: chiedi in chat prima di pagare.</p>':'');
+}
+async function send(id){
+ if(!$('size').value)return alert('Scegli la taglia');
+ $('send').disabled=true;
+ const r=await db.rpc('create_order',{p_product:id,p_size:$('size').value,p_name:$('name').value,p_contact:$('contact').value,p_payment:$('pay').value,p_delivery:$('del').value,p_address:$('addr').value});
+ if(r.error){$('send').disabled=false;return alert(r.error.message)}
+ try{localStorage.mk=JSON.stringify([...saved(),r.data])}catch{}
+ order(r.data);
+}
+async function order(t){
+ clearInterval(timer);location.hash=t;
+ const d=ok(await db.rpc('get_order',{p_token:t}));
+ if(!d)return home();
+ const o=d.order;
+ app.innerHTML=`<button onclick="home()">Torna allo shop</button><div class="card"><h2>Ordine #${o.id}</h2><p>${esc(o.product_name)}, taglia ${esc(o.size)}<br>${esc(o.delivery)}<br>Stato: <b id="st">${esc(o.status)}</b></p>${payInfo(o.payment,o.price)}<p>Salva il link di questa pagina per ritrovare la chat.</p></div>
+ <div class="card"><h3>Chat con Meninos KL</h3><div class="chat" id="chat">${bubbles(d.messages,false)}</div><input id="txt" placeholder="Scrivi un messaggio" maxlength="1000"><button onclick="say('${esc(t)}')">Invia messaggio</button></div>`;
+ timer=setInterval(()=>refresh(t),5000);
+}
+async function refresh(t){const d=(await db.rpc('get_order',{p_token:t})).data;if(d&&$('chat')){$('chat').innerHTML=bubbles(d.messages,false);$('st').textContent=d.order.status}}
+async function say(t){const b=$('txt').value.trim();if(!b)return;ok(await db.rpc('send_message',{p_token:t,p_body:b}));$('txt').value='';refresh(t)}
+(async()=>{set=(await db.from('settings').select().single()).data||{};location.hash?order(location.hash.slice(1)):home()})();
+</script></body></html>
